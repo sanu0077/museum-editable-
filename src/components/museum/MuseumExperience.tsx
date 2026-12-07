@@ -9,6 +9,7 @@ import {
   Maximize2,
   Minimize2,
   PenLine,
+  Save,
   SunMedium,
   Upload,
 } from "lucide-react";
@@ -679,6 +680,16 @@ export function MuseumExperience({ initialManifest }: MuseumExperienceProps) {
             >
               <PenLine className="h-3.5 w-3.5" />
               <span>Words</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => void handleSaveAllToProject()}
+              title="Save uploaded photos to project"
+              className="inline-flex items-center gap-1.5 rounded-xl border border-transparent px-2.5 py-1.5 text-xs sm:text-sm text-[#e8e1d4] transition hover:border-white/15 hover:bg-white/15"
+            >
+              <Save className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">Save</span>
             </button>
 
             <button

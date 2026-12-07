@@ -159,10 +159,11 @@ describe("museum collision and interaction physics", () => {
 });
 
 describe("server photo manifest resolver", () => {
-  it("resolves existing public/assets/photos with jpg priority over svg", () => {
+  it("resolves existing public/assets/photos with raster priority over svg", () => {
     const manifest = resolveGalleryPhotoManifest();
     expect(manifest).toHaveLength(13);
 
+    const photosDir = path.join(process.cwd(), "public", "assets", "photos");
     for (const entry of manifest) {
       expect(entry.url).not.toBeNull();
       const diskPath = path.join(
@@ -171,11 +172,13 @@ describe("server photo manifest resolver", () => {
         entry.url!.replace(/^\//, "")
       );
       expect(fs.existsSync(diskPath)).toBe(true);
-    }
 
-    // photo-01..03 exist as .jpg, so they must take priority over .svg
-    expect(manifest[0].extension).toBe("jpg");
-    expect(manifest[1].extension).toBe("jpg");
-    expect(manifest[2].extension).toBe("jpg");
+      const hasRaster = ["jpg", "jpeg", "png", "webp"].some((ext) =>
+        fs.existsSync(path.join(photosDir, `${entry.slotId}.${ext}`))
+      );
+      if (hasRaster) {
+        expect(entry.extension).not.toBe("svg");
+      }
+    }
   });
 });
