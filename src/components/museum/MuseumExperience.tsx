@@ -128,6 +128,30 @@ export function MuseumExperience({ initialManifest }: MuseumExperienceProps) {
     return url;
   }, []);
 
+  const uploadPhotoToProject = useCallback(
+    async (slotId: string, blob: Blob, fileName?: string): Promise<boolean> => {
+      try {
+        const formData = new FormData();
+        formData.append("slotId", slotId);
+        const file =
+          blob instanceof File
+            ? blob
+            : new File([blob], fileName || `${slotId}.jpg`, {
+                type: blob.type || "image/jpeg",
+              });
+        formData.append("file", file);
+        const res = await fetch("/api/photos", {
+          method: "POST",
+          body: formData,
+        });
+        return res.ok;
+      } catch {
+        return false;
+      }
+    },
+    []
+  );
+
   // Initialize Three.js Museum Engine and hydrate saved IndexedDB customizations
   useEffect(() => {
     const container = mountRef.current;
@@ -298,6 +322,7 @@ export function MuseumExperience({ initialManifest }: MuseumExperienceProps) {
         updates.set(slot.slotId, { url: objectUrl, fileName: file.name });
         engineRef.current?.setFrameImage(slot.slotId, objectUrl);
         void savePersistedPhoto(slot.slotId, file, file.name);
+        void uploadPhotoToProject(slot.slotId, file, file.name);
       }
 
       setPhotoSlots((prev) =>
@@ -317,7 +342,7 @@ export function MuseumExperience({ initialManifest }: MuseumExperienceProps) {
         `Updated ${list.length} gallery frame${list.length > 1 ? "s" : ""}`
       );
     },
-    [initialManifest, showToast, trackObjectUrl]
+    [initialManifest, showToast, trackObjectUrl, uploadPhotoToProject]
   );
 
   const handleReplaceSinglePhoto = useCallback(
@@ -325,6 +350,7 @@ export function MuseumExperience({ initialManifest }: MuseumExperienceProps) {
       const objectUrl = trackObjectUrl(URL.createObjectURL(file));
       engineRef.current?.setFrameImage(slotId, objectUrl);
       await savePersistedPhoto(slotId, file, file.name);
+      void uploadPhotoToProject(slotId, file, file.name);
 
       setPhotoSlots((prev) =>
         prev.map((slot) =>
@@ -340,7 +366,7 @@ export function MuseumExperience({ initialManifest }: MuseumExperienceProps) {
       );
       showToast(`Updated ${slotId.replace("-", " ").toUpperCase()}`);
     },
-    [showToast, trackObjectUrl]
+    [showToast, trackObjectUrl, uploadPhotoToProject]
   );
 
   const handleRestorePhotoDefault = useCallback(
@@ -417,6 +443,32 @@ export function MuseumExperience({ initialManifest }: MuseumExperienceProps) {
     );
     void savePersistedCaption(slotId, caption);
   }, []);
+
+  const handleSaveAllToProject = useCallback(async () => {
+    const savedPhotos = await loadPersistedPhotos();
+    if (savedPhotos.size === 0) {
+      showToast("No custom uploaded photos to save");
+      return;
+    }
+
+    let savedCount = 0;
+    for (const [slotId, record] of savedPhotos.entries()) {
+      const ok = await uploadPhotoToProject(
+        slotId,
+        record.blob,
+        record.fileName
+      );
+      if (ok) savedCount += 1;
+    }
+
+    if (savedCount > 0) {
+      showToast(
+        `Saved ${savedCount} uploaded photo${savedCount === 1 ? "" : "s"} to project`
+      );
+    } else {
+      showToast("Could not write photos to project filesystem");
+    }
+  }, [showToast, uploadPhotoToProject]);
 
   const handleResetAll = useCallback(async () => {
     await resetAllPersistedGallery();
@@ -773,6 +825,7 @@ export function MuseumExperience({ initialManifest }: MuseumExperienceProps) {
           }
           onUploadFilm={(file) => void handleUploadFilm(file)}
           onClearFilm={() => void handleClearFilm()}
+          onSaveAllToProject={() => void handleSaveAllToProject()}
           onResetAll={() => void handleResetAll()}
         />
       )}

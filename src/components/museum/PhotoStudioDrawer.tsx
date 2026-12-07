@@ -6,6 +6,7 @@ import {
   Film,
   ImagePlus,
   RotateCcw,
+  Save,
   Trash2,
   Upload,
   X,
@@ -25,6 +26,7 @@ interface PhotoStudioDrawerProps {
   onInspectPhoto: (slotNumber: number) => void;
   onUploadFilm: (file: File) => void;
   onClearFilm: () => void;
+  onSaveAllToProject: () => void;
   onResetAll: () => void;
 }
 
@@ -40,6 +42,7 @@ export function PhotoStudioDrawer({
   onInspectPhoto,
   onUploadFilm,
   onClearFilm,
+  onSaveAllToProject,
   onResetAll,
 }: PhotoStudioDrawerProps) {
   const batchInputRef = useRef<HTMLInputElement | null>(null);
@@ -159,6 +162,16 @@ export function PhotoStudioDrawer({
           >
             <Film className="h-3.5 w-3.5" />
             {filmState.hasCustomVideo ? "Change Film" : "Upload Film"}
+          </button>
+
+          <button
+            type="button"
+            onClick={onSaveAllToProject}
+            title="Persist all custom uploaded photos into public/assets/photos/"
+            className="inline-flex items-center gap-2 rounded-lg border border-[#e8e1d4]/30 bg-[#e8e1d4]/10 px-3 py-2 text-xs font-medium text-[#e8e1d4] transition hover:bg-[#e8e1d4]/20"
+          >
+            <Save className="h-3.5 w-3.5" />
+            Save All to Project
           </button>
         </div>
 
