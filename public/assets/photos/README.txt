@@ -1,0 +1,1 @@
+Replace a sample image in this folder (public/assets/photos) by adding photo-01.jpg through photo-13.jpg (or .jpeg, .png, .webp) beside the SVGs. The numbered image file takes priority automatically. Reload the app to see changes.
