@@ -58,10 +58,13 @@ const UNLOCK_STORAGE_KEY = "our-museum:unlocked";
 
 interface MuseumExperienceProps {
   initialManifest: PhotoManifestEntry[];
+  initialWords?: WordsContent;
+  initialCaptions?: Record<string, string>;
 }
 
 function buildInitialPhotoSlots(
-  manifest: PhotoManifestEntry[]
+  manifest: PhotoManifestEntry[],
+  captions: Record<string, string> = {}
 ): PhotoSlotState[] {
   return manifest.map((entry) => ({
     slotId: entry.slotId,
@@ -70,10 +73,15 @@ function buildInitialPhotoSlots(
     room: entry.room,
     activeUrl: entry.url,
     source: entry.source,
+    ...(captions[entry.slotId] ? { caption: captions[entry.slotId] } : {}),
   }));
 }
 
-export function MuseumExperience({ initialManifest }: MuseumExperienceProps) {
+export function MuseumExperience({
+  initialManifest,
+  initialWords = DEFAULT_WORDS,
+  initialCaptions = {},
+}: MuseumExperienceProps) {
   const mountRef = useRef<HTMLDivElement | null>(null);
   const engineRef = useRef<MuseumEngineHandle | null>(null);
   const batchPhotoInputRef = useRef<HTMLInputElement | null>(null);
@@ -85,9 +93,9 @@ export function MuseumExperience({ initialManifest }: MuseumExperienceProps) {
   const gateDismissedRef = useRef(false);
 
   const [photoSlots, setPhotoSlots] = useState<PhotoSlotState[]>(() =>
-    buildInitialPhotoSlots(initialManifest)
+    buildInitialPhotoSlots(initialManifest, initialCaptions)
   );
-  const [words, setWords] = useState<WordsContent>(DEFAULT_WORDS);
+  const [words, setWords] = useState<WordsContent>(initialWords);
   const [filmState, setFilmState] = useState<FilmState>({
     hasCustomVideo: false,
     fileName: null,
@@ -153,6 +161,25 @@ export function MuseumExperience({ initialManifest }: MuseumExperienceProps) {
     []
   );
 
+  const saveContentToProject = useCallback(
+    async (payload: {
+      words?: WordsContent;
+      captions?: Record<string, string>;
+    }): Promise<boolean> => {
+      try {
+        const res = await fetch("/api/content", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+        });
+        return res.ok;
+      } catch {
+        return false;
+      }
+    },
+    []
+  );
+
   // Initialize Three.js Museum Engine and hydrate saved IndexedDB customizations
   useEffect(() => {
     const container = mountRef.current;
@@ -163,7 +190,7 @@ export function MuseumExperience({ initialManifest }: MuseumExperienceProps) {
     const engine = createMuseumEngine({
       container,
       initialManifest,
-      initialWords: DEFAULT_WORDS,
+      initialWords,
       onTelemetry: (next) => setTelemetry(next),
       onNearestItemChange: (item) => {
         setNearestItem(item);
@@ -187,6 +214,10 @@ export function MuseumExperience({ initialManifest }: MuseumExperienceProps) {
 
     engineRef.current = engine;
 
+    for (const [slotId, caption] of Object.entries(initialCaptions)) {
+      engine.setFrameCaption(slotId, caption);
+    }
+
     const wasUnlocked =
       window.localStorage.getItem(UNLOCK_STORAGE_KEY) === "true";
     if (wasUnlocked) {
@@ -209,14 +240,23 @@ export function MuseumExperience({ initialManifest }: MuseumExperienceProps) {
         setVisitorName("FORING");
       }
 
-      setWords(savedWords);
-      engine.updateWords(savedWords);
+      const hasLocalWords =
+        savedWords.eyebrow !== DEFAULT_WORDS.eyebrow ||
+        savedWords.title !== DEFAULT_WORDS.title ||
+        savedWords.message !== DEFAULT_WORDS.message ||
+        savedWords.signature !== DEFAULT_WORDS.signature;
 
-      for (const [slotId, caption] of Object.entries(savedCaptions)) {
+      if (hasLocalWords) {
+        setWords(savedWords);
+        engine.updateWords(savedWords);
+      }
+
+      const mergedCaptions = { ...initialCaptions, ...savedCaptions };
+      for (const [slotId, caption] of Object.entries(mergedCaptions)) {
         engine.setFrameCaption(slotId, caption);
       }
 
-      if (savedPhotos.size > 0 || Object.keys(savedCaptions).length > 0) {
+      if (savedPhotos.size > 0 || Object.keys(mergedCaptions).length > 0) {
         const slotUrlMap = new Map<string, { url: string; fileName: string }>();
         for (const [slotId, record] of savedPhotos.entries()) {
           const objectUrl = trackObjectUrl(URL.createObjectURL(record.blob));
@@ -227,7 +267,7 @@ export function MuseumExperience({ initialManifest }: MuseumExperienceProps) {
         setPhotoSlots((prev) =>
           prev.map((slot) => {
             const custom = slotUrlMap.get(slot.slotId);
-            const caption = savedCaptions[slot.slotId];
+            const caption = mergedCaptions[slot.slotId];
             return {
               ...slot,
               ...(custom
@@ -269,7 +309,7 @@ export function MuseumExperience({ initialManifest }: MuseumExperienceProps) {
         window.clearTimeout(toastTimerRef.current);
       }
     };
-  }, [initialManifest, trackObjectUrl]);
+  }, [initialCaptions, initialManifest, initialWords, trackObjectUrl]);
 
   // Pause 3D walking/keyboard while any modal or drawer is open
   useEffect(() => {
@@ -430,28 +470,28 @@ export function MuseumExperience({ initialManifest }: MuseumExperienceProps) {
       setWords(nextWords);
       engineRef.current?.updateWords(nextWords);
       await savePersistedWords(nextWords);
+      void saveContentToProject({ words: nextWords });
       showToast("Gallery wall & placard updated");
     },
-    [showToast]
+    [saveContentToProject, showToast]
   );
 
-  const handleUpdateCaption = useCallback((slotId: string, caption: string) => {
-    engineRef.current?.setFrameCaption(slotId, caption);
-    setPhotoSlots((prev) =>
-      prev.map((slot) =>
-        slot.slotId === slotId ? { ...slot, caption } : slot
-      )
-    );
-    void savePersistedCaption(slotId, caption);
-  }, []);
+  const handleUpdateCaption = useCallback(
+    (slotId: string, caption: string) => {
+      engineRef.current?.setFrameCaption(slotId, caption);
+      setPhotoSlots((prev) =>
+        prev.map((slot) =>
+          slot.slotId === slotId ? { ...slot, caption } : slot
+        )
+      );
+      void savePersistedCaption(slotId, caption);
+      void saveContentToProject({ captions: { [slotId]: caption } });
+    },
+    [saveContentToProject]
+  );
 
   const handleSaveAllToProject = useCallback(async () => {
     const savedPhotos = await loadPersistedPhotos();
-    if (savedPhotos.size === 0) {
-      showToast("No custom uploaded photos to save");
-      return;
-    }
-
     let savedCount = 0;
     for (const [slotId, record] of savedPhotos.entries()) {
       const ok = await uploadPhotoToProject(
@@ -462,14 +502,29 @@ export function MuseumExperience({ initialManifest }: MuseumExperienceProps) {
       if (ok) savedCount += 1;
     }
 
-    if (savedCount > 0) {
+    const captionsMap: Record<string, string> = {};
+    for (const slot of photoSlots) {
+      captionsMap[slot.slotId] = slot.caption ?? "";
+    }
+    const contentSaved = await saveContentToProject({
+      words,
+      captions: captionsMap,
+    });
+
+    if (savedCount > 0 && contentSaved) {
+      showToast(
+        `Saved ${savedCount} photo${savedCount === 1 ? "" : "s"} & gallery text to project`
+      );
+    } else if (savedCount > 0) {
       showToast(
         `Saved ${savedCount} uploaded photo${savedCount === 1 ? "" : "s"} to project`
       );
+    } else if (contentSaved) {
+      showToast("Saved gallery words & captions to project");
     } else {
-      showToast("Could not write photos to project filesystem");
+      showToast("Could not write files to project filesystem");
     }
-  }, [showToast, uploadPhotoToProject]);
+  }, [photoSlots, saveContentToProject, showToast, uploadPhotoToProject, words]);
 
   const handleResetAll = useCallback(async () => {
     await resetAllPersistedGallery();
